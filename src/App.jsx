@@ -80,7 +80,6 @@ function LoginScreen({ loginRole, setLoginRole, email, setEmail, password, setPa
         <div className="eyebrow">Protected workspace</div>
         <h1>{loginRole} sign in</h1>
         <p className="auth-intro">Only approved {loginRole.toLowerCase()} accounts can access this workspace.</p>
-        {setupRequired && <div className="auth-error" role="status">Server setup required. Configure HEADMISTRESS_EMAIL and HEADMISTRESS_PASSWORD in the host environment before staff can sign in.</div>}
         <div className="auth-tabs">
           <button className={loginRole === 'Headmistress' ? 'selected' : ''} onClick={() => setLoginRole('Headmistress')}>Headmistress</button>
           <button className={loginRole === 'Teacher' ? 'selected' : ''} onClick={() => setLoginRole('Teacher')}>Teacher</button>
@@ -96,6 +95,7 @@ function LoginScreen({ loginRole, setLoginRole, email, setEmail, password, setPa
         <div className="auth-divider"><span>or</span></div>
         <button className="parent-access" onClick={onParentAccess}>Continue as a parent <ArrowUpRight size={15} /></button>
       </div>
+      {setupRequired && <div className="auth-error setup-notice" role="status">Server setup required. Configure the Headmistress account in the host environment before staff can sign in.</div>}
       {persistenceError && <p role="alert">The server could not be reached or save workspace changes.</p>}
       <p className="auth-footer">Teacher accounts become active only after Headmistress approval.</p>
     </div>

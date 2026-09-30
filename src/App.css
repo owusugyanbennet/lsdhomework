@@ -38,6 +38,7 @@ nav { padding-top: 24px; }.nav-label { padding: 0 12px 10px; }.nav-label.seconda
 .dashboard-work-row span, .dashboard-work-row small { color: #8d9793; font-size: 10px; margin-top: 3px; }
 .dashboard-work-row small { flex-shrink: 0; }
 .teacher-management, #review-work { scroll-margin-top: 24px; }
+.setup-notice { width: min(100%, 420px); margin-top: 12px; }
 
 .counter {
   font-size: 16px;
