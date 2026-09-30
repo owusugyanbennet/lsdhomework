@@ -1,4 +1,4 @@
 import { fromNodeHandler } from 'h3'
-import app from '../../server/index.js'
+import app from '../../index.js'
 
 export default fromNodeHandler(app)
