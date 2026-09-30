@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 260" role="img" aria-labelledby="title desc">
+  <title id="title">Lawrence Demonstration School</title>
+  <desc id="desc">Blue school crest with a shield and flame</desc>
+  <circle cx="130" cy="130" r="121" fill="#1554c0"/>
+  <circle cx="130" cy="130" r="101" fill="#eef2f5" stroke="#1554c0" stroke-width="3"/>
+  <path d="M72 84h116v107l-58 34-58-34z" fill="#f7f9fb" stroke="#1554c0" stroke-width="5"/>
+  <path d="M130 84v107" stroke="#9fb6da" stroke-width="3"/>
+  <path d="M92 109l38-20 38 20-10 11h-56z" fill="#1554c0"/>
+  <path d="M130 123c-14 16-17 27-8 37 5 6 14 6 18 0 7-9 1-19-2-27 12 9 13 24 5 32-13 14-36 4-36-13 0-11 9-21 23-29z" fill="#f58220"/>
+  <circle cx="101" cy="166" r="13" fill="#1554c0"/><circle cx="159" cy="166" r="13" fill="#1554c0"/>
+  <text x="130" y="26" fill="#fff" font-family="Arial,sans-serif" font-size="11" font-weight="700" text-anchor="middle">LAWRENCE DEMONSTRATION</text>
+  <text x="130" y="245" fill="#fff" font-family="Arial,sans-serif" font-size="11" font-weight="700" text-anchor="middle">SCHOOL</text>
+</svg>
