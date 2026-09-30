@@ -144,6 +144,7 @@ function App() {
   const [commentText, setCommentText] = useState('')
   const [comments, setComments] = useState(initialComments)
   const [uploadPreview, setUploadPreview] = useState(null)
+  const [uploadError, setUploadError] = useState('')
   const fileInputRef = useRef(null)
 
   useEffect(() => {
@@ -383,6 +384,12 @@ function App() {
   const handleUpload = (event) => {
     const file = event.target.files?.[0]
     if (!file) return
+    if (file.size > 3 * 1024 * 1024) {
+      setUploadPreview(null)
+      setUploadError('Choose a homework image that is 3 MB or smaller.')
+      return
+    }
+    setUploadError('')
     const reader = new FileReader()
     reader.onload = () => { if (typeof reader.result === 'string') setUploadPreview(reader.result) }
     reader.readAsDataURL(file)
@@ -458,7 +465,42 @@ function App() {
             <div className="lower-grid"><section className="section-block compact"><div className="section-head"><div><h2>Class activity</h2><p>Preschool through JHS.</p></div><button className="dots-button" aria-label="More options"><MoreHorizontal size={18} /></button></div><div className="class-list">{classes.map((item) => <div className="class-row" key={item.name}><div className={`class-mark ${item.color}`}>{item.badge}</div>{editingTeacher === item.name ? <div className="teacher-edit"><input aria-label={`Teacher for ${item.name}`} value={teacherDraft} onChange={(event) => setTeacherDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') saveTeacherName(item.name) }} autoFocus /><button aria-label={`Save teacher for ${item.name}`} onClick={() => saveTeacherName(item.name)}><Check size={14} /></button></div> : <div><strong>{item.name}</strong><span>{item.teacher}</span></div>}<div className="class-progress"><span style={{ width: item.count ? '100%' : '42%' }} /></div><small>{item.count} live</small>{editingTeacher !== item.name && <button className="edit-teacher" aria-label={`Edit teacher for ${item.name}`} onClick={() => startTeacherEdit(item)}><Pencil size={13} /></button>}<ChevronDown size={15} /></div>)}</div></section><section className="section-block compact prompt-card"><div className="prompt-art"><ShieldCheck size={27} /></div><div><span className="eyebrow">Your school is in sync</span><h2>Clear homework, calmer evenings.</h2><p>Parents can see approved work the moment you publish it.</p><button className="dark-button" onClick={() => setRole('Parent')}>Preview parent view <ArrowUpRight size={15} /></button></div></section></div>
           </>}
 
-          {role === 'Teacher' && <div className="teacher-layout"><section className="upload-panel section-block"><div className="section-head"><div><div className="eyebrow">Teacher workspace</div><h2>Share today’s homework</h2><p>Upload a clear photo and send it to the Headmistress for approval.</p></div></div><label className={`upload-drop ${uploadPreview ? 'has-preview' : ''}`}><input ref={fileInputRef} type="file" accept="image/*" onChange={handleUpload} />{uploadPreview ? <img src={uploadPreview} alt="Homework preview" /> : <><div className="upload-icon"><ImagePlus size={25} /></div><strong>Drop your homework photo here</strong><span>or click to browse · JPG, PNG up to 10MB</span></>} </label><div className="form-grid"><label>Class<select value={selectedClass} onChange={(event) => setSelectedClass(event.target.value)}>{classes.map((item) => <option key={item.name}>{item.name}</option>)}</select></label><label>Subject<input value={subjectDraft} onChange={(event) => setSubjectDraft(event.target.value)} /></label><label className="wide">Title<input value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} /></label></div><button className="dark-button" onClick={submitHomework} disabled={!uploadPreview}><Send size={15} /> Submit for approval</button></section><section className="section-block teacher-note"><div className="note-icon"><ShieldCheck size={20} /></div><h2>Approval keeps families in the loop</h2><p>Your upload is private until the Headmistress checks it. Once approved, every parent in {selectedClass} can see it.</p><div className="approval-steps"><span className="done"><Check size={13} />Photo ready</span><span><span className="step-line" />Review</span><span><span className="step-line" />Parents see it</span></div></section></div>}
+          {role === 'Teacher' && <div className="teacher-layout">
+            <section className="upload-panel section-block">
+              <div className="section-head">
+                <div>
+                  <div className="eyebrow">Teacher workspace</div>
+                  <h2>Share today’s homework</h2>
+                  <p>Upload a clear photo and send it to the Headmistress for approval.</p>
+                </div>
+              </div>
+              <label className={`upload-drop ${uploadPreview ? 'has-preview' : ''}`}>
+                <input ref={fileInputRef} type="file" accept="image/*" onChange={handleUpload} />
+                {uploadPreview ? <img src={uploadPreview} alt="Homework preview" /> : <>
+                  <div className="upload-icon"><ImagePlus size={25} /></div>
+                  <strong>Drop your homework photo here</strong>
+                  <span>or click to browse · JPG, PNG up to 3 MB</span>
+                </>}
+              </label>
+              {uploadError && <p className="password-feedback error" role="alert">{uploadError}</p>}
+              <div className="form-grid">
+                <label>Class<select value={selectedClass} onChange={(event) => setSelectedClass(event.target.value)}>{classes.map((item) => <option key={item.name}>{item.name}</option>)}</select></label>
+                <label>Subject<input value={subjectDraft} onChange={(event) => setSubjectDraft(event.target.value)} /></label>
+                <label className="wide">Title<input value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} /></label>
+              </div>
+              <button className="dark-button" onClick={submitHomework} disabled={!uploadPreview}><Send size={15} /> Submit for approval</button>
+            </section>
+            <section className="section-block teacher-note">
+              <div className="note-icon"><ShieldCheck size={20} /></div>
+              <h2>Approval keeps families in the loop</h2>
+              <p>Your upload is private until the Headmistress checks it. Once approved, every parent in {selectedClass} can see it.</p>
+              <div className="approval-steps">
+                <span className="done"><Check size={13} />Photo ready</span>
+                <span><span className="step-line" />Review</span>
+                <span><span className="step-line" />Parents see it</span>
+              </div>
+            </section>
+          </div>}
 
           {role === 'Parent' && <div className="parent-layout"><section className="section-block parent-classes"><div className="section-head"><div><div className="eyebrow">Parent view</div><h2>Choose a class</h2><p>Preschool through JHS. Tap your child’s class to see today’s homework.</p></div></div>{classes.map((item) => <button key={item.name} className={`class-select ${selectedClass === item.name ? 'selected' : ''}`} onClick={() => setSelectedClass(item.name)}><div className={`class-mark ${item.color}`}>{item.badge}</div><div><strong>{item.name}</strong><span>{item.level}</span></div>{selectedClass === item.name && <CheckCircle2 size={19} />}</button>)}</section><section className="section-block homework-detail"><div className="detail-top"><div><span className="status approved"><CheckCircle2 size={13} />Approved for families</span><h2>{selectedHomework?.title || 'No homework yet'}</h2><p>{selectedClass} <span>•</span> {selectedHomework?.subject || 'Check back soon'}</p></div><div className="date-tile">WED<strong>18</strong>SEP</div></div><div className={`homework-paper ${selectedHomework?.image ? 'has-homework-image' : ''}`}>{selectedHomework ? <><div className="paper-kicker">TODAY’S HOMEWORK</div>{selectedHomework.image ? <img className="parent-homework-image" src={selectedHomework.image} alt={`${selectedHomework.title} homework`} /> : <><h3>{selectedHomework.title}</h3><div className="worksheet-lines"><span>1. Write the first five equivalent fractions.</span><span>2. Place each fraction on a number line.</span><span>3. Explain your answer in one sentence.</span></div></>}<div className="paper-stamp"><CheckCircle2 size={16} /> Checked by {selectedHomework.teacher}</div></> : <div className="empty-state"><BookOpen size={24} />Homework will appear here after approval.</div>}</div><div className="conversation"><div className="conversation-heading"><h3><MessageCircle size={17} />Ask a question</h3><span>{comments.length} messages</span></div>{comments.map((comment, index) => <div className={`comment ${comment.teacher ? 'teacher-comment' : ''}`} key={`${comment.author}-${index}`}><div className="avatar small-avatar">{comment.author.split(' ').map((name) => name[0]).join('').slice(0, 2)}</div><div><strong>{comment.author}{comment.teacher && <span className="teacher-tag">Teacher</span>}</strong><p>{comment.text}</p><small>{comment.time}</small></div></div>)}<form className="comment-form" onSubmit={submitComment}><input value={commentText} onChange={(event) => setCommentText(event.target.value)} placeholder="Ask the teacher about this homework..." /><button aria-label="Send comment"><Send size={16} /></button></form></div></section></div>}
           {selectedReview && <div className="modal-backdrop" onClick={() => setSelectedReview(null)}><section className="review-modal" onClick={(event) => event.stopPropagation()}><div className="modal-header"><div><span className="eyebrow">Homework review</span><h2>{selectedReview.title}</h2><p>{selectedReview.subject} · {selectedReview.className} · {selectedReview.teacher}</p></div><button className="modal-close" aria-label="Close homework review" onClick={() => setSelectedReview(null)}><X size={18} /></button></div><div className="full-upload-view">{selectedReview.image ? <img src={selectedReview.image} alt={`${selectedReview.title} full upload`} /> : <div className={`subject-icon ${selectedReview.tone}`}><FileImage size={42} /></div>}</div><div className="modal-footer"><span className="status pending"><Clock3 size={13} />Pending review</span><div><button className="reject-button" onClick={() => { removeHomework(selectedReview.id); setSelectedReview(null) }}>Reject</button><button className="approve-button" onClick={() => { approveHomework(selectedReview.id); setSelectedReview(null) }}><Check size={15} /> Approve homework</button></div></div></section></div>}

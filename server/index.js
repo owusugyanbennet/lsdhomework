@@ -5,23 +5,30 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import bcrypt from 'bcryptjs'
 import cookieParser from 'cookie-parser'
-import Database from 'better-sqlite3'
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
 import helmet from 'helmet'
+import { createDatabase } from './database.js'
 import { initialWorkspace } from '../src/initialWorkspace.js'
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url))
 const databasePath = process.env.DATABASE_PATH || join(projectRoot, 'data', 'school.sqlite')
-mkdirSync(dirname(databasePath), { recursive: true })
+if (process.env.VERCEL && !process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL must be configured for Vercel deployments.')
+}
+if (!process.env.DATABASE_URL) mkdirSync(dirname(databasePath), { recursive: true })
 
-const database = new Database(databasePath)
-database.pragma('journal_mode = WAL')
-database.pragma('foreign_keys = ON')
-database.exec(`
+const database = await createDatabase({
+  connectionString: process.env.DATABASE_URL,
+  databasePath,
+})
+
+let setupRequired = false
+const databaseReady = (async () => {
+  await database.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
-    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    email TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('Headmistress', 'Teacher')),
     password_hash TEXT NOT NULL,
@@ -31,7 +38,7 @@ database.exec(`
   CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    expires_at INTEGER NOT NULL
+    expires_at BIGINT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS workspace (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -41,26 +48,28 @@ database.exec(`
   CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
 `)
 
-const userCount = database.prepare('SELECT COUNT(*) AS count FROM users').get().count
-let setupRequired = false
+  const userCount = Number((await database.prepare('SELECT COUNT(*) AS count FROM users').get()).count)
 
-if (userCount === 0) {
-  const email = process.env.HEADMISTRESS_EMAIL?.trim().toLowerCase()
-  const password = process.env.HEADMISTRESS_PASSWORD
-  const name = process.env.HEADMISTRESS_NAME?.trim() || 'Headmistress'
-  if (email && password && password.length >= 12) {
-    database.prepare(`
+  if (userCount === 0) {
+    const email = process.env.HEADMISTRESS_EMAIL?.trim().toLowerCase()
+    const password = process.env.HEADMISTRESS_PASSWORD
+    const name = process.env.HEADMISTRESS_NAME?.trim() || 'Headmistress'
+    if (email && password && password.length >= 12) {
+      await database.prepare(`
       INSERT INTO users (id, email, name, role, password_hash)
       VALUES (?, ?, ?, 'Headmistress', ?)
-    `).run(randomUUID(), email, name, bcrypt.hashSync(password, 12))
-  } else {
-    setupRequired = true
+      `).run(randomUUID(), email, name, bcrypt.hashSync(password, 12))
+    } else {
+      setupRequired = true
+    }
   }
-}
 
-database.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now())
-database.prepare('INSERT OR IGNORE INTO workspace (id, data) VALUES (1, ?)')
-  .run(JSON.stringify(initialWorkspace))
+  await database.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now())
+  await database.prepare(`
+    INSERT INTO workspace (id, data) VALUES (1, ?)
+    ON CONFLICT (id) DO NOTHING
+  `).run(JSON.stringify(initialWorkspace))
+})()
 
 const app = express()
 app.disable('x-powered-by')
@@ -78,8 +87,11 @@ app.use(helmet({
     },
   },
 }))
-app.use(express.json({ limit: '15mb' }))
+app.use(express.json({ limit: process.env.VERCEL ? '4.3mb' : '15mb' }))
 app.use(cookieParser())
+app.use((request, response, next) => {
+  databaseReady.then(() => next()).catch(next)
+})
 
 const sessionLifetime = 7 * 24 * 60 * 60 * 1000
 const cookieName = 'school_session'
@@ -107,43 +119,51 @@ const publicUser = (user) => ({
 })
 
 const tokenHash = (token) => createHash('sha256').update(token).digest('hex')
-const getWorkspace = () => {
-  const data = JSON.parse(database.prepare('SELECT data FROM workspace WHERE id = 1').get().data)
+const getWorkspace = async () => {
+  const data = JSON.parse((await database.prepare('SELECT data FROM workspace WHERE id = 1').get()).data)
   return { ...data, revision: Number(data.revision) || 0 }
 }
-const writeWorkspace = (workspace) => {
+const writeWorkspace = async (workspace) => {
   const nextWorkspace = { ...workspace, revision: (Number(workspace.revision) || 0) + 1 }
-  database.prepare(`
+  await database.prepare(`
     UPDATE workspace SET data = ?, updated_at = CURRENT_TIMESTAMP WHERE id = 1
   `).run(JSON.stringify(nextWorkspace))
   return nextWorkspace
 }
 
-const requireUser = (request, response, next) => {
-  const token = request.cookies[cookieName]
-  if (!token) return response.status(401).json({ error: 'Sign in to continue.' })
+const requireUser = async (request, response, next) => {
+  try {
+    const token = request.cookies[cookieName]
+    if (!token) return response.status(401).json({ error: 'Sign in to continue.' })
 
-  const user = database.prepare(`
-    SELECT users.id, users.email, users.name, users.role, users.approved
-    FROM sessions JOIN users ON users.id = sessions.user_id
-    WHERE sessions.token_hash = ? AND sessions.expires_at > ?
-  `).get(tokenHash(token), Date.now())
-
-  if (!user || !user.approved) return response.status(401).json({ error: 'Your session has expired. Sign in again.' })
-  request.user = user
-  next()
-}
-
-const optionalUser = (request, response, next) => {
-  const token = request.cookies[cookieName]
-  if (token) {
-    request.user = database.prepare(`
+    const user = await database.prepare(`
       SELECT users.id, users.email, users.name, users.role, users.approved
       FROM sessions JOIN users ON users.id = sessions.user_id
       WHERE sessions.token_hash = ? AND sessions.expires_at > ?
-    `).get(tokenHash(token), Date.now()) || null
+    `).get(tokenHash(token), Date.now())
+
+    if (!user || !user.approved) return response.status(401).json({ error: 'Your session has expired. Sign in again.' })
+    request.user = user
+    next()
+  } catch (error) {
+    next(error)
   }
-  next()
+}
+
+const optionalUser = async (request, response, next) => {
+  try {
+    const token = request.cookies[cookieName]
+    if (token) {
+      request.user = await database.prepare(`
+        SELECT users.id, users.email, users.name, users.role, users.approved
+        FROM sessions JOIN users ON users.id = sessions.user_id
+        WHERE sessions.token_hash = ? AND sessions.expires_at > ?
+      `).get(tokenHash(token), Date.now()) || null
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
 }
 
 const requireHeadmistress = (request, response, next) => {
@@ -151,9 +171,9 @@ const requireHeadmistress = (request, response, next) => {
   next()
 }
 
-const handleRoute = (handler) => (request, response, next) => {
+const handleRoute = (handler) => async (request, response, next) => {
   try {
-    handler(request, response, next)
+    await handler(request, response, next)
   } catch (error) {
     next(error)
   }
@@ -164,12 +184,12 @@ app.get('/api/setup-status', (request, response) => {
 })
 app.get('/api/health', (request, response) => response.json({ ok: true }))
 
-app.post('/api/auth/login', loginLimiter, handleRoute((request, response) => {
+app.post('/api/auth/login', loginLimiter, handleRoute(async (request, response) => {
   if (setupRequired) return response.status(503).json({ error: 'The school account has not been configured on the server yet.' })
   const email = String(request.body?.email || '').trim().toLowerCase()
   const password = String(request.body?.password || '')
   const requestedRole = String(request.body?.role || '')
-  const user = database.prepare('SELECT * FROM users WHERE email = ?').get(email)
+  const user = await database.prepare('SELECT * FROM users WHERE email = ?').get(email)
 
   if (!user || !bcrypt.compareSync(password, user.password_hash) || user.role !== requestedRole) {
     return response.status(401).json({ error: 'The email, password, or account type does not match.' })
@@ -177,7 +197,7 @@ app.post('/api/auth/login', loginLimiter, handleRoute((request, response) => {
   if (!user.approved) return response.status(403).json({ error: 'This account is waiting for Headmistress approval.' })
 
   const token = randomBytes(32).toString('base64url')
-  database.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+  await database.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
     .run(tokenHash(token), user.id, Date.now() + sessionLifetime)
   response.cookie(cookieName, token, {
     httpOnly: true,
@@ -189,88 +209,88 @@ app.post('/api/auth/login', loginLimiter, handleRoute((request, response) => {
   response.json({ user: publicUser(user) })
 }))
 
-app.get('/api/auth/session', (request, response) => {
+app.get('/api/auth/session', handleRoute(async (request, response) => {
   const token = request.cookies[cookieName]
   if (!token) return response.json({ user: null })
-  const user = database.prepare(`
+  const user = await database.prepare(`
     SELECT users.id, users.email, users.name, users.role, users.approved
     FROM sessions JOIN users ON users.id = sessions.user_id
     WHERE sessions.token_hash = ? AND sessions.expires_at > ?
   `).get(tokenHash(token), Date.now())
   response.json({ user: user?.approved ? publicUser(user) : null })
-})
+}))
 
-app.post('/api/auth/logout', (request, response) => {
+app.post('/api/auth/logout', handleRoute(async (request, response) => {
   const token = request.cookies[cookieName]
-  if (token) database.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash(token))
+  if (token) await database.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash(token))
   response.clearCookie(cookieName, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/' })
   response.status(204).end()
-})
+}))
 
-app.patch('/api/profile', requireUser, handleRoute((request, response) => {
+app.patch('/api/profile', requireUser, handleRoute(async (request, response) => {
   const name = String(request.body?.name || '').trim()
   if (!name || name.length > 100) return response.status(400).json({ error: 'Enter a name under 100 characters.' })
-  database.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, request.user.id)
+  await database.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, request.user.id)
   response.json({ user: { ...publicUser(request.user), name } })
 }))
 
-app.patch('/api/password', requireUser, handleRoute((request, response) => {
+app.patch('/api/password', requireUser, handleRoute(async (request, response) => {
   const currentPassword = String(request.body?.currentPassword || '')
   const newPassword = String(request.body?.newPassword || '')
-  const user = database.prepare('SELECT password_hash FROM users WHERE id = ?').get(request.user.id)
+  const user = await database.prepare('SELECT password_hash FROM users WHERE id = ?').get(request.user.id)
   if (!bcrypt.compareSync(currentPassword, user.password_hash)) return response.status(400).json({ error: 'Your current password is incorrect.' })
   if (newPassword.length < 12) return response.status(400).json({ error: 'Use at least 12 characters for your new password.' })
-  database.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+  await database.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
     .run(bcrypt.hashSync(newPassword, 12), request.user.id)
   response.json({ ok: true })
 }))
 
-app.get('/api/teachers', requireUser, requireHeadmistress, (request, response) => {
-  const teachers = database.prepare(`
+app.get('/api/teachers', requireUser, requireHeadmistress, handleRoute(async (request, response) => {
+  const teachers = (await database.prepare(`
     SELECT id, email, name, role, approved FROM users WHERE role = 'Teacher' ORDER BY name
-  `).all().map(publicUser)
+  `).all()).map(publicUser)
   response.json({ teachers })
-})
+}))
 
-app.post('/api/teachers', requireUser, requireHeadmistress, handleRoute((request, response) => {
+app.post('/api/teachers', requireUser, requireHeadmistress, handleRoute(async (request, response) => {
   const name = String(request.body?.name || '').trim()
   const email = String(request.body?.email || '').trim().toLowerCase()
   const className = String(request.body?.className || '').trim()
   if (!name || name.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return response.status(400).json({ error: 'Enter a teacher name and valid email address.' })
   }
-  if (database.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
+  if (await database.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
     return response.status(409).json({ error: 'An account already uses that email address.' })
   }
 
   const temporaryPassword = randomBytes(15).toString('base64url')
   const teacher = { id: randomUUID(), email, name, role: 'Teacher', approved: true }
-  database.prepare(`
+  await database.prepare(`
     INSERT INTO users (id, email, name, role, password_hash, approved)
     VALUES (?, ?, ?, 'Teacher', ?, 1)
   `).run(teacher.id, email, name, bcrypt.hashSync(temporaryPassword, 12))
 
-  const workspace = getWorkspace()
+  const workspace = await getWorkspace()
   workspace.classes = workspace.classes.map((item) => item.name === className ? { ...item, teacher: name } : item)
-  writeWorkspace(workspace)
+  await writeWorkspace(workspace)
   response.status(201).json({ teacher, temporaryPassword, className })
 }))
 
-app.put('/api/teachers/:id/password', requireUser, requireHeadmistress, handleRoute((request, response) => {
+app.put('/api/teachers/:id/password', requireUser, requireHeadmistress, handleRoute(async (request, response) => {
   const password = String(request.body?.password || '')
   if (password.length < 12) return response.status(400).json({ error: 'Use at least 12 characters for the teacher password.' })
-  const result = database.prepare(`
+  const result = await database.prepare(`
     UPDATE users SET password_hash = ? WHERE id = ? AND role = 'Teacher'
   `).run(bcrypt.hashSync(password, 12), request.params.id)
   if (!result.changes) return response.status(404).json({ error: 'Teacher account not found.' })
   response.json({ ok: true })
 }))
 
-app.get('/api/workspace', requireUser, (request, response) => {
-  response.json(getWorkspace())
-})
+app.get('/api/workspace', requireUser, handleRoute(async (request, response) => {
+  response.json(await getWorkspace())
+}))
 
-app.put('/api/workspace', requireUser, requireHeadmistress, handleRoute((request, response) => {
+app.put('/api/workspace', requireUser, requireHeadmistress, handleRoute(async (request, response) => {
   const data = request.body
   if (!data || !Array.isArray(data.classes) || !Array.isArray(data.homework) || !Array.isArray(data.comments)) {
     return response.status(400).json({ error: 'Workspace data is incomplete.' })
@@ -282,12 +302,12 @@ app.put('/api/workspace', requireUser, requireHeadmistress, handleRoute((request
     selectedClass: String(data.selectedClass || 'Basic 4'),
     profileImage: typeof data.profileImage === 'string' ? data.profileImage : null,
   }
-  writeWorkspace(workspace)
+  await writeWorkspace(workspace)
   response.json({ ok: true })
 }))
 
-app.get('/api/public/workspace', (request, response) => {
-  const workspace = getWorkspace()
+app.get('/api/public/workspace', handleRoute(async (request, response) => {
+  const workspace = await getWorkspace()
   response.json({
     classes: workspace.classes,
     homework: workspace.homework.filter((item) => item.status === 'Approved'),
@@ -295,18 +315,18 @@ app.get('/api/public/workspace', (request, response) => {
     selectedClass: workspace.selectedClass,
     profileImage: null,
   })
-})
+}))
 
-app.post('/api/homework', requireUser, handleRoute((request, response) => {
+app.post('/api/homework', requireUser, handleRoute(async (request, response) => {
   if (request.user.role !== 'Teacher') return response.status(403).json({ error: 'Only teachers can submit homework.' })
   const { subject, title, className, image } = request.body || {}
   if (!String(subject || '').trim() || !String(title || '').trim() || !String(className || '').trim()) {
     return response.status(400).json({ error: 'Class, subject, and title are required.' })
   }
-  if (typeof image !== 'string' || image.length > 14_000_000) {
-    return response.status(400).json({ error: 'Choose an image under 10 MB.' })
+  if (typeof image !== 'string' || image.length > (process.env.VERCEL ? 4_100_000 : 14_000_000)) {
+    return response.status(400).json({ error: process.env.VERCEL ? 'Choose an image under 3 MB on Vercel.' : 'Choose an image under 10 MB.' })
   }
-  const workspace = getWorkspace()
+  const workspace = await getWorkspace()
   if (!workspace.classes.some((item) => item.name === className)) return response.status(400).json({ error: 'Choose a valid class.' })
   const homework = {
     id: randomUUID(),
@@ -321,14 +341,14 @@ app.post('/api/homework', requireUser, handleRoute((request, response) => {
     image,
   }
   workspace.homework.push(homework)
-  writeWorkspace(workspace)
+  await writeWorkspace(workspace)
   response.status(201).json({ homework })
 }))
 
-app.post('/api/messages', messageLimiter, optionalUser, handleRoute((request, response) => {
+app.post('/api/messages', messageLimiter, optionalUser, handleRoute(async (request, response) => {
   const text = String(request.body?.text || '').trim()
   if (!text || text.length > 2000) return response.status(400).json({ error: 'Enter a message under 2,000 characters.' })
-  const workspace = getWorkspace()
+  const workspace = await getWorkspace()
   const message = {
     author: request.user?.name || 'Parent',
     text,
@@ -336,13 +356,15 @@ app.post('/api/messages', messageLimiter, optionalUser, handleRoute((request, re
     teacher: request.user?.role === 'Teacher',
   }
   workspace.comments.push(message)
-  writeWorkspace(workspace)
+  await writeWorkspace(workspace)
   response.status(201).json({ message })
 }))
 
 app.use('/api', (request, response) => response.status(404).json({ error: 'API endpoint not found.' }))
-app.use(express.static(join(projectRoot, 'dist')))
-app.get(/.*/, (request, response) => response.sendFile(join(projectRoot, 'dist', 'index.html')))
+if (!process.env.VERCEL) {
+  app.use(express.static(join(projectRoot, 'dist')))
+  app.get(/.*/, (request, response) => response.sendFile(join(projectRoot, 'dist', 'index.html')))
+}
 
 app.use((error, request, response, next) => {
   console.error(error)
@@ -352,6 +374,10 @@ app.use((error, request, response, next) => {
 })
 
 const port = Number(process.env.PORT || 3001)
-app.listen(port, '0.0.0.0', () => {
-  console.log(`School API listening on port ${port}${setupRequired ? ' (set HEADMISTRESS_EMAIL and HEADMISTRESS_PASSWORD to enable sign-in)' : ''}`)
-})
+if (!process.env.VERCEL) {
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`School API listening on port ${port}${setupRequired ? ' (set HEADMISTRESS_EMAIL and HEADMISTRESS_PASSWORD to enable sign-in)' : ''}`)
+  })
+}
+
+export default app
