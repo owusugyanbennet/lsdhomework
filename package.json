@@ -22,6 +22,7 @@
     "express-rate-limit": "^8.7.0",
     "helmet": "^8.3.0",
     "lucide-react": "^1.48.0",
+    "nitro": "^3.0.260903-beta",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },

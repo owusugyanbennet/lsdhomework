@@ -13,7 +13,7 @@ On first startup, the server creates the Headmistress account and hashes the pas
 ## Deploy on Vercel
 
 1. Create a Neon Postgres database and copy its pooled connection string.
-2. Import this GitHub repository into Vercel. Vercel builds the Vite app and deploys `api/index.js` as the Express API function for `/api/*` routes.
+2. Import this GitHub repository into Vercel. Nitro builds the Vite app and routes `routes/api/[...path].js` to the Express API as a Vercel Function.
 3. In Vercel Project Settings → Environment Variables, set `DATABASE_URL`, `HEADMISTRESS_EMAIL`, and `HEADMISTRESS_PASSWORD`. Use a unique password of at least 12 characters. Apply the variables to Production and Preview environments as needed, then redeploy.
 
 `DATABASE_URL` is a secret; never add it to a `VITE_` variable or commit it. The production API uses Neon over HTTP, so no local database file is needed on Vercel. Staff passwords are bcrypt-hashed, sessions use HTTP-only secure cookies, and write endpoints enforce staff roles. Parents can view approved homework and submit questions subject to rate limiting.
