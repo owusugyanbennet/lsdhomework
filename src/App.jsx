@@ -25,37 +25,9 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import { api } from './api.js'
+import { initialClasses, initialComments, initialHomework } from './initialWorkspace.js'
 import './App.css'
-
-const accounts = [
-  { email: 'headmistress@school.edu', password: 'school2024', name: 'Angela Mensah', role: 'Headmistress', approved: true },
-  { email: 'amina@school.edu', password: 'teacher2024', name: 'Amina Bello', role: 'Teacher', approved: true },
-  { email: 'applicant@school.edu', password: 'teacher2024', name: 'New Teacher', role: 'Teacher', approved: false },
-]
-
-const initialHomework = [
-  { id: 4, subject: 'Creative play', title: 'Shapes and colours', className: 'Nesury 1', teacher: 'Ms. Grace Mensah', date: 'Today, 11:00 AM', status: 'Pending review', tone: 'yellow', comments: 1 },
-  { id: 1, subject: 'Mathematics', title: 'Fractions & number lines', className: 'Basic 4', teacher: 'Mrs. Amina Bello', date: 'Today, 2:30 PM', status: 'Pending review', tone: 'coral', comments: 2 },
-  { id: 2, subject: 'English', title: 'Parts of speech', className: 'Basic 5', teacher: 'Mr. Daniel Okoro', date: 'Today, 1:15 PM', status: 'Pending review', tone: 'blue', comments: 0 },
-  { id: 3, subject: 'Science', title: 'The water cycle', className: 'Basic 6', teacher: 'Mrs. Lillian James', date: 'Yesterday', status: 'Approved', tone: 'mint', comments: 4 },
-  { id: 5, subject: 'Integrated science', title: 'Simple machines', className: 'Basic 7', teacher: 'Mr. Kojo Asare', date: 'Yesterday', status: 'Approved', tone: 'blue', comments: 2 },
-]
-
-const initialClasses = [
-  { name: 'Nesury 1', badge: 'N1', level: 'Early years', teacher: 'Ms. Grace Mensah', color: 'yellow', count: 1 },
-  { name: 'Nesury 2', badge: 'N2', level: 'Early years', teacher: 'Ms. Grace Mensah', color: 'yellow', count: 0 },
-  { name: 'KG1', badge: 'KG1', level: 'Kindergarten', teacher: 'Ms. Efua Owusu', color: 'coral', count: 0 },
-  { name: 'KG2', badge: 'KG2', level: 'Kindergarten', teacher: 'Ms. Efua Owusu', color: 'coral', count: 0 },
-  { name: 'Basic 1', badge: 'B1', level: 'Basic school', teacher: 'Mrs. Ama Boateng', color: 'blue', count: 0 },
-  { name: 'Basic 2', badge: 'B2', level: 'Basic school', teacher: 'Mrs. Ama Boateng', color: 'blue', count: 0 },
-  { name: 'Basic 3', badge: 'B3', level: 'Basic school', teacher: 'Mr. Daniel Okoro', color: 'blue', count: 0 },
-  { name: 'Basic 4', badge: 'B4', level: 'Basic school', teacher: 'Mrs. Amina Bello', color: 'coral', count: 1 },
-  { name: 'Basic 5', badge: 'B5', level: 'Basic school', teacher: 'Mr. Daniel Okoro', color: 'coral', count: 1 },
-  { name: 'Basic 6', badge: 'B6', level: 'Basic school', teacher: 'Mrs. Lillian James', color: 'mint', count: 1 },
-  { name: 'Basic 7', badge: 'B7', level: 'JHS', teacher: 'Mr. Kojo Asare', color: 'blue', count: 1 },
-  { name: 'Basic 8', badge: 'B8', level: 'JHS', teacher: 'Mrs. Adwoa Boateng', color: 'mint', count: 0 },
-  { name: 'Basic 9', badge: 'B9', level: 'JHS', teacher: 'Mrs. Adwoa Boateng', color: 'mint', count: 0 },
-]
 
 let workspaceDatabase
 
@@ -84,11 +56,11 @@ const loadWorkspace = async () => {
   })
 }
 
-const saveWorkspace = async (data) => {
+const clearLegacyWorkspace = async () => {
   const database = await openWorkspaceDatabase()
   return new Promise((resolve, reject) => {
     const transaction = database.transaction('workspace', 'readwrite')
-    transaction.objectStore('workspace').put(data, 'data')
+    transaction.objectStore('workspace').delete('data')
     transaction.oncomplete = resolve
     transaction.onerror = () => reject(transaction.error)
     transaction.onabort = () => reject(transaction.error)
@@ -99,8 +71,35 @@ function SchoolLogo() {
   return <img className="school-logo" src="/logo.png" alt="Lawrence Demonstration School crest" />
 }
 
-function LoginScreen({ loginRole, setLoginRole, email, setEmail, password, setPassword, loginError, persistenceError, onLogin, onParentAccess }) {
-  return <div className="auth-shell"><div className="auth-brand"><SchoolLogo /><span>Lawrence Demonstration School</span></div><div className="auth-panel"><div className="auth-icon"><LockKeyhole size={22} /></div><div className="eyebrow">Protected workspace</div><h1>{loginRole} sign in</h1><p className="auth-intro">Only approved {loginRole.toLowerCase()} accounts can access this workspace.</p><div className="auth-tabs"><button className={loginRole === 'Headmistress' ? 'selected' : ''} onClick={() => setLoginRole('Headmistress')}>Headmistress</button><button className={loginRole === 'Teacher' ? 'selected' : ''} onClick={() => setLoginRole('Teacher')}>Teacher</button></div><form onSubmit={onLogin} className="auth-form"><label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label><label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" required /></label>{loginError && <div className="auth-error"><ShieldCheck size={15} />{loginError}</div>}<button className="auth-submit" type="submit"><LogIn size={16} /> Sign in securely</button></form><div className="auth-divider"><span>or</span></div><button className="parent-access" onClick={onParentAccess}>Continue as a parent <ArrowUpRight size={15} /></button></div>{persistenceError && <p role="alert">This browser could not save workspace changes.</p>}<p className="auth-footer">Teacher accounts become active only after Headmistress approval.</p></div>
+function LoginScreen({ loginRole, setLoginRole, email, setEmail, password, setPassword, loginError, persistenceError, setupRequired, loginBusy, onLogin, onParentAccess }) {
+  return (
+    <div className="auth-shell">
+      <div className="auth-brand"><SchoolLogo /><span>Lawrence Demonstration School</span></div>
+      <div className="auth-panel">
+        <div className="auth-icon"><LockKeyhole size={22} /></div>
+        <div className="eyebrow">Protected workspace</div>
+        <h1>{loginRole} sign in</h1>
+        <p className="auth-intro">Only approved {loginRole.toLowerCase()} accounts can access this workspace.</p>
+        {setupRequired && <div className="auth-error" role="status">Server setup required. Configure HEADMISTRESS_EMAIL and HEADMISTRESS_PASSWORD in the host environment before staff can sign in.</div>}
+        <div className="auth-tabs">
+          <button className={loginRole === 'Headmistress' ? 'selected' : ''} onClick={() => setLoginRole('Headmistress')}>Headmistress</button>
+          <button className={loginRole === 'Teacher' ? 'selected' : ''} onClick={() => setLoginRole('Teacher')}>Teacher</button>
+        </div>
+        <form onSubmit={onLogin} className="auth-form">
+          <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+          <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" required /></label>
+          {loginError && <div className="auth-error"><ShieldCheck size={15} />{loginError}</div>}
+          <button className="auth-submit" type="submit" disabled={setupRequired || loginBusy}>
+            <LogIn size={16} />{loginBusy ? 'Signing in...' : 'Sign in securely'}
+          </button>
+        </form>
+        <div className="auth-divider"><span>or</span></div>
+        <button className="parent-access" onClick={onParentAccess}>Continue as a parent <ArrowUpRight size={15} /></button>
+      </div>
+      {persistenceError && <p role="alert">The server could not be reached or save workspace changes.</p>}
+      <p className="auth-footer">Teacher accounts become active only after Headmistress approval.</p>
+    </div>
+  )
 }
 
 function App() {
@@ -108,7 +107,8 @@ function App() {
   const [session, setSession] = useState(null)
   const [persistenceReady, setPersistenceReady] = useState(false)
   const [persistenceError, setPersistenceError] = useState(false)
-  const [accountsList, setAccountsList] = useState(accounts)
+  const [setupRequired, setSetupRequired] = useState(false)
+  const [accountsList, setAccountsList] = useState([])
   const [loginRole, setLoginRole] = useState('Headmistress')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -124,13 +124,14 @@ function App() {
   const [teacherDraft, setTeacherDraft] = useState('')
   const [selectedReview, setSelectedReview] = useState(null)
   const [profileOpen, setProfileOpen] = useState(false)
-  const [profileName, setProfileName] = useState('Angela Mensah')
+  const [profileName, setProfileName] = useState('Headmistress')
   const [profileImage, setProfileImage] = useState(null)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [passwordError, setPasswordError] = useState('')
   const [passwordSaved, setPasswordSaved] = useState(false)
+  const [loginBusy, setLoginBusy] = useState(false)
   const [teacherModalOpen, setTeacherModalOpen] = useState(false)
   const [selectedTeacher, setSelectedTeacher] = useState(null)
   const [teacherPasswordDraft, setTeacherPasswordDraft] = useState('')
@@ -141,43 +142,85 @@ function App() {
   const [newTeacherClass, setNewTeacherClass] = useState('Basic 1')
   const [generatedLogin, setGeneratedLogin] = useState(null)
   const [commentText, setCommentText] = useState('')
-  const [comments, setComments] = useState([{ author: 'Mrs. Amina Bello', text: 'Please remember to label each answer clearly.', time: '10 min ago', teacher: true }])
+  const [comments, setComments] = useState(initialComments)
   const [uploadPreview, setUploadPreview] = useState(null)
   const fileInputRef = useRef(null)
 
   useEffect(() => {
     let cancelled = false
-    loadWorkspace()
-      .then((saved) => {
-        if (cancelled || !saved) return
-        if (Array.isArray(saved.accountsList)) setAccountsList(saved.accountsList)
-        if (Array.isArray(saved.homework)) setHomework(saved.homework)
-        if (Array.isArray(saved.classes)) setClasses(saved.classes)
-        if (typeof saved.selectedClass === 'string') setSelectedClass(saved.selectedClass)
-        if (typeof saved.profileName === 'string') setProfileName(saved.profileName)
-        if (typeof saved.profileImage === 'string' || saved.profileImage === null) setProfileImage(saved.profileImage)
-        if (Array.isArray(saved.comments)) setComments(saved.comments)
-      })
-      .catch(() => {
+    const loadData = async () => {
+      try {
+        const [{ user: sessionUser }, publicWorkspace, setupStatus] = await Promise.all([
+          api('/api/auth/session'),
+          api('/api/public/workspace'),
+          api('/api/setup-status'),
+        ])
+        setSetupRequired(!setupStatus.configured)
+        if (!sessionUser) {
+          setHomework(publicWorkspace.homework)
+          setClasses(publicWorkspace.classes)
+          setComments(publicWorkspace.comments)
+          setSelectedClass(publicWorkspace.selectedClass)
+          setRole('Headmistress')
+          return
+        }
+
+        let currentUser = sessionUser
+        let workspace = await api('/api/workspace')
+        if (currentUser.role === 'Headmistress' && workspace.revision === 0) {
+          const savedLocally = await loadWorkspace().catch(() => null)
+          if (savedLocally && Array.isArray(savedLocally.homework) && Array.isArray(savedLocally.classes)) {
+            workspace = { ...workspace, ...savedLocally }
+            await api('/api/workspace', {
+              method: 'PUT',
+              body: workspace,
+            })
+            if (typeof savedLocally.profileName === 'string' && savedLocally.profileName.trim()) {
+              const { user: updatedUser } = await api('/api/profile', {
+                method: 'PATCH',
+                body: { name: savedLocally.profileName.trim() },
+              })
+              currentUser = updatedUser
+            }
+          }
+        }
+        await clearLegacyWorkspace().catch(() => {})
+        if (cancelled) return
+        setSession(currentUser)
+        setRole(currentUser.role)
+        setProfileName(currentUser.name)
+        setHomework(workspace.homework)
+        setClasses(workspace.classes)
+        setComments(workspace.comments)
+        setSelectedClass(workspace.selectedClass)
+        setProfileImage(workspace.profileImage)
+        if (currentUser.role === 'Headmistress') {
+          const { teachers } = await api('/api/teachers')
+          if (!cancelled) setAccountsList(teachers)
+        }
+      } catch {
         if (!cancelled) setPersistenceError(true)
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setPersistenceReady(true)
-      })
+      }
+    }
+    loadData()
     return () => { cancelled = true }
   }, [])
 
   useEffect(() => {
-    if (!persistenceReady) return
-    saveWorkspace({ accountsList, homework, classes, selectedClass, profileName, profileImage, comments })
+    if (!persistenceReady || session?.role !== 'Headmistress') return
+    api('/api/workspace', {
+      method: 'PUT',
+      body: { homework, classes, selectedClass, profileImage, comments },
+    })
       .then(() => setPersistenceError(false))
       .catch(() => setPersistenceError(true))
-  }, [persistenceReady, accountsList, homework, classes, selectedClass, profileName, profileImage, comments])
+  }, [persistenceReady, session?.role, homework, classes, selectedClass, profileImage, comments])
 
   const pendingCount = homework.filter((item) => item.status === 'Pending review').length
   const visibleHomework = useMemo(() => homework.filter((item) => item.status === 'Approved'), [homework])
   const selectedHomework = visibleHomework.find((item) => item.className === selectedClass)
-  const selectedParentHomework = visibleHomework.find((item) => item.className === selectedClass)
   const activeTeacherCount = accountsList.filter((item) => item.role === 'Teacher' && item.approved).length
   const openQuestionCount = comments.length
 
@@ -187,29 +230,48 @@ function App() {
     requestAnimationFrame(() => document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
-  const handleLogin = (event) => {
-    event.preventDefault()
-    const account = accountsList.find((item) => item.email.toLowerCase() === email.trim().toLowerCase() && item.password === password && item.role === loginRole)
-    if (!account) {
-      setLoginError('The email, password, or role does not match an account.')
-      return
-    }
-    if (!account.approved) {
-      setLoginError('This teacher account is waiting for Headmistress approval.')
-      return
-    }
-    setSession(account)
-    setRole(account.role)
-    setLoginError('')
+  const refreshWorkspace = async () => {
+    const workspace = await api('/api/workspace')
+    setHomework(workspace.homework)
+    setClasses(workspace.classes)
+    setComments(workspace.comments)
+    setSelectedClass(workspace.selectedClass)
+    setProfileImage(workspace.profileImage)
+    return workspace
   }
-  const handleLogout = () => {
+
+  const handleLogin = async (event) => {
+    event.preventDefault()
+    setLoginBusy(true)
+    try {
+      const { user } = await api('/api/auth/login', {
+        method: 'POST',
+        body: { email, password, role: loginRole },
+      })
+      await refreshWorkspace()
+      if (user.role === 'Headmistress') {
+        const { teachers } = await api('/api/teachers')
+        setAccountsList(teachers)
+      }
+      setSession(user)
+      setRole(user.role)
+      setProfileName(user.name)
+      setLoginError('')
+    } catch (error) {
+      setLoginError(error.message)
+    } finally {
+      setLoginBusy(false)
+    }
+  }
+  const handleLogout = async () => {
     if (role === 'Parent' && session) {
       setRole(session.role)
       return
     }
+    await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
     setSession(null)
     setRole('Headmistress')
-    setLoginRole(role === 'Parent' ? 'Headmistress' : role)
+    setLoginRole('Headmistress')
     setLoginError('')
   }
   const startTeacherEdit = (classItem) => {
@@ -226,23 +288,22 @@ function App() {
   }
   const approveHomework = (id) => setHomework((items) => items.map((item) => item.id === id ? { ...item, status: 'Approved' } : item))
   const removeHomework = (id) => setHomework((items) => items.filter((item) => item.id !== id))
-  const saveProfile = () => {
+  const saveProfile = async () => {
     const nextName = profileName.trim()
     if (!nextName) return
-    const accountEmail = session?.email
-    setAccountsList((items) => items.map((item) => item.email === accountEmail ? { ...item, name: nextName } : item))
-    setSession((current) => current ? { ...current, name: nextName } : current)
-    setProfileOpen(false)
-  }
-  const changePassword = () => {
-    const account = accountsList.find((item) => item.email === session?.email)
-    if (!account || account.password !== currentPassword) {
-      setPasswordError('Your current password is incorrect.')
-      setPasswordSaved(false)
-      return
+    try {
+      const { user } = await api('/api/profile', { method: 'PATCH', body: { name: nextName } })
+      setSession(user)
+      setProfileName(user.name)
+      setProfileOpen(false)
+      setPersistenceError(false)
+    } catch {
+      setPersistenceError(true)
     }
-    if (newPassword.length < 8) {
-      setPasswordError('Your new password must be at least 8 characters.')
+  }
+  const changePassword = async () => {
+    if (newPassword.length < 12) {
+      setPasswordError('Your new password must be at least 12 characters.')
       setPasswordSaved(false)
       return
     }
@@ -251,12 +312,20 @@ function App() {
       setPasswordSaved(false)
       return
     }
-    setAccountsList((items) => items.map((item) => item.email === account.email ? { ...item, password: newPassword } : item))
-    setCurrentPassword('')
-    setNewPassword('')
-    setConfirmPassword('')
-    setPasswordError('')
-    setPasswordSaved(true)
+    try {
+      await api('/api/password', {
+        method: 'PATCH',
+        body: { currentPassword, newPassword },
+      })
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setPasswordError('')
+      setPasswordSaved(true)
+    } catch (error) {
+      setPasswordError(error.message)
+      setPasswordSaved(false)
+    }
   }
   const openTeacherPasswordEditor = (teacher) => {
     setSelectedTeacher(teacher)
@@ -265,29 +334,43 @@ function App() {
     setTeacherPasswordSaved(false)
     setTeacherModalOpen(true)
   }
-  const changeTeacherPassword = () => {
-    if (teacherPasswordDraft.length < 8) {
-      setTeacherPasswordError('The password must be at least 8 characters.')
+  const changeTeacherPassword = async () => {
+    if (teacherPasswordDraft.length < 12) {
+      setTeacherPasswordError('The password must be at least 12 characters.')
       setTeacherPasswordSaved(false)
       return
     }
-    setAccountsList((items) => items.map((item) => item.email === selectedTeacher.email ? { ...item, password: teacherPasswordDraft } : item))
-    setTeacherPasswordDraft('')
-    setTeacherPasswordError('')
-    setTeacherPasswordSaved(true)
+    try {
+      await api(`/api/teachers/${selectedTeacher.id}/password`, {
+        method: 'PUT',
+        body: { password: teacherPasswordDraft },
+      })
+      setTeacherPasswordDraft('')
+      setTeacherPasswordError('')
+      setTeacherPasswordSaved(true)
+    } catch (error) {
+      setTeacherPasswordError(error.message)
+      setTeacherPasswordSaved(false)
+    }
   }
-  const addTeacher = (event) => {
+  const addTeacher = async (event) => {
     event.preventDefault()
     const name = newTeacherName.trim()
     const teacherEmail = newTeacherEmail.trim().toLowerCase()
-    if (!name || !teacherEmail || accountsList.some((item) => item.email === teacherEmail)) return
-    const temporaryPassword = `Classroom-${Math.random().toString(36).slice(2, 8)}`
-    const newAccount = { email: teacherEmail, password: temporaryPassword, name, role: 'Teacher', approved: true }
-    setAccountsList((items) => [...items, newAccount])
-    setClasses((items) => items.map((item) => item.name === newTeacherClass ? { ...item, teacher: name } : item))
-    setGeneratedLogin({ ...newAccount, className: newTeacherClass })
-    setNewTeacherName('')
-    setNewTeacherEmail('')
+    if (!name || !teacherEmail) return
+    try {
+      const result = await api('/api/teachers', {
+        method: 'POST',
+        body: { name, email: teacherEmail, className: newTeacherClass },
+      })
+      setAccountsList((items) => [...items, result.teacher])
+      setClasses((items) => items.map((item) => item.name === newTeacherClass ? { ...item, teacher: name } : item))
+      setGeneratedLogin({ ...result.teacher, password: result.temporaryPassword, className: result.className })
+      setNewTeacherName('')
+      setNewTeacherEmail('')
+    } catch (error) {
+      setTeacherPasswordError(error.message)
+    }
   }
   const handleProfileImage = (event) => {
     const file = event.target.files?.[0]
@@ -304,30 +387,32 @@ function App() {
     reader.onload = () => { if (typeof reader.result === 'string') setUploadPreview(reader.result) }
     reader.readAsDataURL(file)
   }
-  const submitHomework = () => {
+  const submitHomework = async () => {
     if (!uploadPreview || !subjectDraft.trim() || !titleDraft.trim()) return
-    const classTeacher = classes.find((item) => item.name === selectedClass)?.teacher || session.name
-    setHomework((items) => [...items, {
-      id: Date.now(),
-      subject: subjectDraft.trim(),
-      title: titleDraft.trim(),
-      className: selectedClass,
-      teacher: classTeacher,
-      date: 'Just now',
-      status: 'Pending review',
-      tone: 'blue',
-      comments: 0,
-      image: uploadPreview,
-    }])
-    setUploadPreview(null)
-    setSubjectDraft('Mathematics')
-    setTitleDraft('Fractions & number lines')
+    try {
+      const result = await api('/api/homework', {
+        method: 'POST',
+        body: { image: uploadPreview, subject: subjectDraft.trim(), title: titleDraft.trim(), className: selectedClass },
+      })
+      setHomework((items) => [...items, result.homework])
+      setUploadPreview(null)
+      setSubjectDraft('Mathematics')
+      setTitleDraft('Fractions & number lines')
+      setPersistenceError(false)
+    } catch {
+      setPersistenceError(true)
+    }
   }
-  const submitComment = (event) => {
+  const submitComment = async (event) => {
     event.preventDefault()
     if (!commentText.trim()) return
-    setComments((items) => [...items, { author: 'You', text: commentText.trim(), time: 'Just now', teacher: false }])
-    setCommentText('')
+    try {
+      const result = await api('/api/messages', { method: 'POST', body: { text: commentText.trim() } })
+      setComments((items) => [...items, result.message])
+      setCommentText('')
+    } catch {
+      setPersistenceError(true)
+    }
   }
 
   if (!persistenceReady) {
@@ -335,7 +420,7 @@ function App() {
   }
 
   if (!session && role !== 'Parent') {
-    return <LoginScreen loginRole={loginRole} setLoginRole={(nextRole) => { setLoginRole(nextRole); setLoginError('') }} email={email} setEmail={setEmail} password={password} setPassword={setPassword} loginError={loginError} persistenceError={persistenceError} onLogin={handleLogin} onParentAccess={() => { setRole('Parent'); setLoginError('') }} />
+    return <LoginScreen loginRole={loginRole} setLoginRole={(nextRole) => { setLoginRole(nextRole); setLoginError('') }} email={email} setEmail={setEmail} password={password} setPassword={setPassword} loginError={loginError} persistenceError={persistenceError} setupRequired={setupRequired} loginBusy={loginBusy} onLogin={handleLogin} onParentAccess={() => { setRole('Parent'); setLoginError('') }} />
   }
 
   return (

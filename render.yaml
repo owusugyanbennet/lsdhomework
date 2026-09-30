@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: lawrence-homework
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    disk:
+      name: school-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 22.12.0
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_PATH
+        value: /var/data/school.sqlite
+      - key: HEADMISTRESS_NAME
+        value: Headmistress
+      - key: HEADMISTRESS_EMAIL
+        sync: false
+      - key: HEADMISTRESS_PASSWORD
+        sync: false
